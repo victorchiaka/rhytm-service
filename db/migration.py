@@ -71,6 +71,7 @@ async def seed_routines(db: AsyncSession, file_path: str):
                 name=data["name"],
                 time_of_day=data["time_of_day"],
                 period_of_day=data.get("period_of_day"),
+                frequency=data["frequency"],
             )
             db.add(new_routine)
     await db.commit()
@@ -115,7 +116,8 @@ async def seed_habits(db: AsyncSession, file_path: str):
             new_habit = Habit(
                 user_id=user.id,
                 name=data["name"],
-                reminder_time=data.get("reminder_time"),
+                reminder_time=data["reminder_time"],
+                estimated_time=data["estimated_time"],
                 days_of_week=data["days_of_week"],
             )
             new_habit.routines.append(routine)

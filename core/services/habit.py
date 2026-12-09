@@ -32,36 +32,60 @@ from core.utils import (
 
 class HabitService:
     @staticmethod
+    @staticmethod
+    def _parse_hhmm_secs(time_str: str) -> int:
+        h, m = map(int, time_str.split(":"))
+        return h * 3600 + m * 60
+
+    @staticmethod
+    def _parse_hhmmss_secs(duration_str: str) -> int:
+        h, m, s = map(int, duration_str.split(":"))
+        return h * 3600 + m * 60 + s
+
+    @classmethod
     async def _check_reminder_conflict(
+        cls,
         db: AsyncSession,
         user_id: str,
         reminder_time: str | None,
+        estimated_time: str,
         habit_days: list[int],
         exclude_habit_id: UUID | None = None,
     ) -> None:
-        """Verify standalone habit reminder time does not conflict with another habit on overlapping days."""
+        """Verify habit time block [reminder_time, reminder_time + estimated_time) does not overlap with another habit on overlapping days."""
         if not reminder_time:
             return
 
+        target_start = cls._parse_hhmm_secs(reminder_time)
+        target_end = target_start + cls._parse_hhmmss_secs(estimated_time)
+
         query = select(Habit).where(
             Habit.user_id == user_id,
-            Habit.reminder_time == reminder_time,
             Habit.days_of_week.overlap(habit_days),
             Habit.deleted_at.is_(None),
         )
         if exclude_habit_id:
             query = query.where(Habit.id != exclude_habit_id)
 
-        conflicting_habit = (await db.execute(query)).scalars().first()
-        if conflicting_habit:
-            overlapping_days = set(habit_days) & set(conflicting_habit.days_of_week)
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=HABIT_MESSAGES.HABIT_TIME_CONFLICT.format(
-                    time=reminder_time,
-                    days=fmt_days(list(overlapping_days)),
-                ),
+        existing_habits = (await db.execute(query)).scalars().all()
+        for existing in existing_habits:
+            if not existing.reminder_time:
+                continue
+            existing_start = cls._parse_hhmm_secs(existing.reminder_time)
+            existing_duration = cls._parse_hhmmss_secs(
+                existing.estimated_time or "00:15:00"
             )
+            existing_end = existing_start + existing_duration
+
+            if max(target_start, existing_start) < min(target_end, existing_end):
+                overlapping_days = set(habit_days) & set(existing.days_of_week)
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=HABIT_MESSAGES.HABIT_TIME_CONFLICT.format(
+                        time=reminder_time,
+                        days=fmt_days(list(overlapping_days)),
+                    ),
+                )
 
     @staticmethod
     def _validate_habit_routines_compatibility(
@@ -161,12 +185,13 @@ class HabitService:
 
         habit_days = sorted(set(payload.days_of_week))
         await self._check_reminder_conflict(
-            db, user_id, payload.reminder_time, habit_days
+            db, user_id, payload.reminder_time, payload.estimated_time, habit_days
         )
         new_habit = Habit(
             user_id=user_id,
             name=payload.name.strip(),
             reminder_time=payload.reminder_time,
+            estimated_time=payload.estimated_time,
             days_of_week=habit_days,
         )
         db.add(new_habit)
@@ -326,7 +351,12 @@ class HabitService:
 
         habit_days = sorted(set(payload.days_of_week))
         await self._check_reminder_conflict(
-            db, user_id, payload.reminder_time, habit_days, exclude_habit_id=habit_uuid
+            db,
+            user_id,
+            payload.reminder_time,
+            payload.estimated_time,
+            habit_days,
+            exclude_habit_id=habit_uuid,
         )
         if habit.routines:
             self._validate_habit_routines_compatibility(
@@ -334,6 +364,7 @@ class HabitService:
             )
         habit.name = payload.name.strip()
         habit.reminder_time = payload.reminder_time
+        habit.estimated_time = payload.estimated_time
         habit.days_of_week = habit_days
         await db.commit()
 
