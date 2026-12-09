@@ -8,7 +8,8 @@ from pydantic import BaseModel, Field, field_validator
 
 class CreateHabitInput(BaseModel):
     name: str
-    reminder_time: str | None = None
+    reminder_time: str
+    estimated_time: str = "00:15:00"
     days_of_week: set[int]
 
     @field_validator("days_of_week")
@@ -22,9 +23,20 @@ class CreateHabitInput(BaseModel):
 
     @field_validator("reminder_time")
     @classmethod
-    def validate_time(cls, v: str | None) -> str | None:
-        if v is not None and not re.match(r"^([01]\d|2[0-3]):([0-5]\d)$", v):
+    def validate_time(cls, v: str) -> str:
+        if not re.match(r"^([01]\d|2[0-3]):([0-5]\d)$", v):
             raise ValueError("Reminder time must be in HH:MM format.")
+        return v
+
+    @field_validator("estimated_time")
+    @classmethod
+    def validate_estimated_time(cls, v: str) -> str:
+        if not re.match(r"^\d{2}:[0-5]\d:[0-5]\d$", v):
+            raise ValueError("Estimated time must be in HH:MM:SS format.")
+        h, m, s = map(int, v.split(":"))
+        total_secs = h * 3600 + m * 60 + s
+        if total_secs < 60 or total_secs > 3 * 3600:
+            raise ValueError("Estimated time must be between 00:01:00 and 03:00:00.")
         return v
 
 
@@ -49,7 +61,8 @@ class HabitActivityLogShape(BaseModel):
 class HabitShape(BaseModel):
     id: UUID
     name: str
-    reminder_time: str | None = None
+    reminder_time: str
+    estimated_time: str
     days_of_week: list[int]
     activity_logs: list[HabitActivityLogShape] = Field(default=[], exclude=True)
     activity: "ActivityLogResponse | None" = None

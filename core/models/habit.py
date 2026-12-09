@@ -25,7 +25,8 @@ class Habit(Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     name = Column(Text, nullable=False)
-    reminder_time = Column(Text, nullable=True)
+    reminder_time = Column(Text, nullable=False)
+    estimated_time = Column(Text, nullable=False, server_default="00:15:00")
     days_of_week = Column(ARRAY(Integer), nullable=False)
     deleted_at = Column(DateTime(timezone=True), nullable=True)
     deletion_id = Column(
