@@ -2,6 +2,7 @@ import json
 
 import aiofiles
 from passlib.context import CryptContext
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy.orm import selectinload
@@ -27,18 +28,27 @@ async def seed_users(db: AsyncSession, file_path: str):
         users_data = json.loads(content)
 
     for data in users_data:
-        result = await db.execute(select(User).where(User.email == data["email"]))
-        existing = result.scalar_one_or_none()
-        if existing is None:
-            hashed_password = pwd_context.hash(data["password"])
-            new_user = User(
+        hashed_password = pwd_context.hash(data["password"])
+        stmt = (
+            pg_insert(User)
+            .values(
                 full_name=data["full_name"],
                 email=data["email"],
                 password=hashed_password,
                 plan=data.get("plan"),
                 subscription_status=data.get("subscription_status", "basic"),
             )
-            db.add(new_user)
+            .on_conflict_do_update(
+                index_elements=["email"],
+                set_={
+                    "full_name": data["full_name"],
+                    "password": hashed_password,
+                    "plan": data.get("plan"),
+                    "subscription_status": data.get("subscription_status", "basic"),
+                },
+            )
+        )
+        await db.execute(stmt)
     await db.commit()
 
 
@@ -66,14 +76,19 @@ async def seed_routines(db: AsyncSession, file_path: str):
         )
         existing = result.scalar_one_or_none()
         if existing is None:
-            new_routine = Routine(
-                user_id=user.id,
-                name=data["name"],
-                time_of_day=data["time_of_day"],
-                period_of_day=data.get("period_of_day"),
-                frequency=data["frequency"],
+            db.add(
+                Routine(
+                    user_id=user.id,
+                    name=data["name"],
+                    time_of_day=data["time_of_day"],
+                    period_of_day=data.get("period_of_day"),
+                    frequency=data["frequency"],
+                )
             )
-            db.add(new_routine)
+        else:
+            existing.time_of_day = data["time_of_day"]
+            existing.period_of_day = data.get("period_of_day")
+            existing.frequency = data["frequency"]
     await db.commit()
 
 
@@ -122,8 +137,12 @@ async def seed_habits(db: AsyncSession, file_path: str):
             )
             new_habit.routines.append(routine)
             db.add(new_habit)
-        elif routine not in existing.routines:
-            existing.routines.append(routine)
+        else:
+            existing.reminder_time = data["reminder_time"]
+            existing.estimated_time = data["estimated_time"]
+            existing.days_of_week = data["days_of_week"]
+            if routine not in existing.routines:
+                existing.routines.append(routine)
     await db.commit()
 
 
