@@ -17,6 +17,7 @@ from core.schemas.subscription import (
     BenefitsResponse,
     PlanFeature,
     PlanPricing,
+    SubscriptionStatusResponse,
 )
 
 logger = logging.getLogger(__name__)
@@ -110,6 +111,18 @@ class SubscriptionService:
             "checkout_url": session.url,
             "message": "Subscription initiated.",
         }
+
+    async def get_status(
+        self, user_id: str, db: AsyncSession
+    ) -> SubscriptionStatusResponse:
+        status_val = await db.scalar(
+            select(User.subscription_status).where(User.id == user_id)
+        )
+        if status_val is None:
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND, SUBSCRIPTION_MESSAGES.USER_NOT_FOUND
+            )
+        return SubscriptionStatusResponse(subscription_status=status_val)
 
     async def handle_webhook(
         self, payload: bytes, sig_header: str, db: AsyncSession

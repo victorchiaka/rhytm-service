@@ -39,3 +39,7 @@ class BenefitsResponse(BaseModel):
 
 class InitiateSubscriptionRequest(BaseModel):
     plan: Literal["monthly", "yearly"]
+
+
+class SubscriptionStatusResponse(BaseModel):
+    subscription_status: str
